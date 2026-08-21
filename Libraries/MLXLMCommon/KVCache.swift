@@ -1952,7 +1952,7 @@ public func quantizedScaledDotProductAttention(
         let kIndices = MLXArray(0 ..< kL)
         let causalMask = greaterEqual(
             expandedDimensions(qIndices, axis: -1), expandedDimensions(kIndices, axis: -2))
-        scores = MLX.where(causalMask, scores, MLXArray.maskFill(for: scores.dtype))
+        scores = MLX.where(causalMask, scores, MLXArray.maskFillCompat(for: scores.dtype))
 
     case .array(let maskArray):
         scores = applyMask(maskArray, to: scores)
@@ -1993,7 +1993,7 @@ public func quantizedScaledDotProductAttention(
             maskArray = expandedDimensions(maskArray, axis: -3)
         }
         if maskArray.dtype == .bool {
-            return MLX.where(maskArray, scores, MLXArray.maskFill(for: scores.dtype))
+            return MLX.where(maskArray, scores, MLXArray.maskFillCompat(for: scores.dtype))
         } else {
             return scores + maskArray
         }
@@ -2106,5 +2106,20 @@ public func maybeQuantizeKVCache(
             cache[i] = quantize(simpleCache)
         }
         // TODO: RotatingKVCache.toQuantized() is not implemented yet, like in Python.
+    }
+}
+
+// MARK: - Swift 6.2 / mlx-swift 0.31.4 compatibility
+//
+// `MLXArray.maskFill(for:)` was introduced in mlx-swift 0.31.5, whose manifest
+// requires swift-tools-version 6.3 (Xcode 26.4+, macOS 26). On Xcode 26.3 the
+// resolver falls back to mlx-swift 0.31.4, which lacks it. This is the same
+// value (`-finfo(dtype).max`) built from the 0.31.4 API.
+extension MLXArray {
+    fileprivate static func maskFillCompat(for dtype: DType) -> MLXArray {
+        guard let info = dtype.finfo else {
+            fatalError("maskFillCompat requires a floating-point dtype, got \(dtype)")
+        }
+        return MLXArray(Float(info.min), dtype: dtype)
     }
 }
